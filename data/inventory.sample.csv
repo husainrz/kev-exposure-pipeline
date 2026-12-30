@@ -1,0 +1,15 @@
+hostname,os,os_version,software_name,vendor,version,source,collected_at
+WIN-LAB01,Windows,11 24H2,Windows,Microsoft,10.0.26100,sample,2026-12-29T22:00:00Z
+WIN-LAB01,Windows,11 24H2,Google Chrome,Google,131.0.6778.86,sample,2026-12-29T22:00:00Z
+WIN-LAB01,Windows,11 24H2,Microsoft Edge,Microsoft,131.0.2903.70,sample,2026-12-29T22:00:00Z
+WIN-LAB01,Windows,11 24H2,Microsoft Office,Microsoft,16.0.18129,sample,2026-12-29T22:00:00Z
+WIN-LAB01,Windows,11 24H2,7-Zip,Igor Pavlov,24.07,sample,2026-12-29T22:00:00Z
+WIN-LAB01,Windows,11 24H2,WinRAR,win.rar GmbH,6.22,sample,2026-12-29T22:00:00Z
+WIN-LAB01,Windows,11 24H2,Adobe Acrobat Reader DC,Adobe,24.005.20320,sample,2026-12-29T22:00:00Z
+WIN-LAB01,Windows,11 24H2,Zoom Workplace,Zoom,6.2.5,sample,2026-12-29T22:00:00Z
+MBP-LAB01,macOS,15.1,macOS,Apple,15.1,sample,2026-12-29T22:00:00Z
+MBP-LAB01,macOS,15.1,Safari,Apple,18.1,sample,2026-12-29T22:00:00Z
+MBP-LAB01,macOS,15.1,Google Chrome,Google,131.0.6778.86,sample,2026-12-29T22:00:00Z
+MBP-LAB01,macOS,15.1,Zoom Workplace,Zoom,6.2.5,sample,2026-12-29T22:00:00Z
+UBU-SRV01,Linux,Ubuntu 24.04,Apache HTTP Server,Apache Software Foundation,2.4.58,sample,2026-12-29T22:00:00Z
+UBU-SRV01,Linux,Ubuntu 24.04,OpenSSH,OpenBSD,9.6p1,sample,2026-12-29T22:00:00Z

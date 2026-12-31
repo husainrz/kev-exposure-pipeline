@@ -116,3 +116,35 @@ The first run marked CVE-2026-145705 as `affected`. Two causes:
 ### Phase 5: Security checks
     - [ ] Exported workflow JSON searched for `sk-ant` and the NVD key; neither present.
     - [ ] Injection test lines removed before export.
+
+## 2026-12-31 - Phase 6: Human approval in Slack
+### Phase 6: What I built
+    - Free personal Slack workspace with a #vuln-triage channel (personal, separate from work).
+    - Slack app "KEV Pipeline" created from scratch (not from a template) with one bot scope: `chat:write`. The bot can only post, and only in channels it's invited to.
+    - n8n credential "Slack Bot (KEV Pipeline)": bot token plus signing secret, with **Allowed HTTP Request Domains restricted to slack.com** so the token can't be sent anywhere else.
+    - **Format Slack Message** (Code): builds the message. Escapes `& < >` in feed and LLM text so nothing can create links or mentions; validates the CVE ID format before building the NVD link. Shows guardrail overrides and flags prominently.
+    - **Loop Over Items** (batch size 1) → **Request Approval** (Slack "Send and Wait for Response," Approve/Reject, 3-day limit) → **Record Decision** (Code) → back to the loop.
+    - **Approved?** (If): `decision = approved` → File GitHub Issue (Phase 7 placeholder); anything else → Not Filed.
+### Phase 6: Design decisions
+    - **Only an explicit Approve files a ticket.** Reject, timeout, or unexpected output all become `rejected_or_expired`.
+    - **Loop with batch size 1** so each item gets its own message and decision. Tradeoff: approvals happen one at a time.
+    - **3-day wait limit** so a paused run doesn't hang forever.
+    - **n8n stays on localhost.** The approval buttons are links back to n8n, so they only work from a browser on this PC. I chose not to expose n8n to the internet, because a public endpoint would need its own authentication and hardening.
+### Phase 6: Results
+    | CVE | Slack verdict shown | My decision | Route |
+    |---|---|---|---|
+    | CVE-2024-38474 (Apache) | confirmed_affected (high) | Approved | File GitHub Issue |
+    | CVE-2022-26771 (macOS) | needs_human_review (guardrail override) | Rejected | Not Filed |
+### Phase 6: Guardrail caught a real model failure
+    - On this run, Claude returned a verdict for CVE-2022-26771 but an empty summary. Validation flagged `ai_output_invalid`, downgraded it to `needs_human_review` (low confidence), and showed a fallback summary in Slack. This wasn't a staged test; it's the validation layer handling real LLM output inconsistency. Planned for Phase 8: one automatic retry on invalid output before falling back.
+### Phase 6: Issues found
+    - The loop's auto-created "Replace Me" placeholder left a wrong connection (loop output wired back into its own input). Fixed: Record Decision → loop input.
+    - Button labels were entered in the wrong fields ("Decline" / "Approve: file ticket and Reject"). Fixed: Approve: file ticket / Reject.
+    - `decided_at` changed to use Slack's `respondedAt` timestamp (falls back to the current time).
+### Phase 6: Known limitations
+    - Link-based approval doesn't record who clicked. Production would use Slack's signed interactive requests, which include the approver's Slack user ID.
+    - Buttons only work from this PC (n8n isn't internet-facing, by design).
+    - One approval at a time.
+### Phase 6: Security checks
+    - [ ] Exported workflow JSON searched for `xoxb`, `sk-ant`, the signing secret, and the NVD key; none present.
+    - [ ] No secrets in screenshots committed to the repo.

@@ -372,6 +372,143 @@
       ],
       "id": "6dd8387f-2bf3-454b-8d7a-04c553c0a5e5",
       "name": "Validate Claude Output"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const k = $json;\n\n// Slack treats & < > as control characters, so escape anything from feeds or the LLM\nconst esc = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\nconst pct = v => (v == null ? 'n/a' : (v * 100).toFixed(1) + '%');\n\n// Only build an NVD link if the CVE ID has the expected format\nconst cveOk = /^CVE-\\d{4}-\\d{4,}$/.test(k.cveID);\n\nconst due = k.days_until_due == null ? 'n/a'\n  : k.overdue ? `${esc(k.dueDate)} (*${-k.days_until_due} days overdue*)`\n  : `${esc(k.dueDate)} (${k.days_until_due} days left)`;\n\nconst override = k.ai_verdict_raw && k.ai_verdict !== k.ai_verdict_raw\n  ? ` (Claude said ${k.ai_verdict_raw}, overridden by guardrails)` : '';\nconst flags = k.guardrail_flags.length ? `\\n:warning: *Guardrail flags:* ${k.guardrail_flags.join(', ')}` : '';\n\nconst hosts = k.affected_hosts\n  .map(h => `• ${esc(h.hostname)} (${esc(h.os)}, ${esc(h.version)}): ${h.version_status}`)\n  .join('\\n');\nconst steps = k.remediation_steps.length\n  ? k.remediation_steps.map((s, i) => `${i + 1}. ${esc(s)}`).join('\\n')\n  : '_none provided_';\n\nconst slack_text = [\n  `*${esc(k.ticket_title)}*`,\n  `*AI verdict:* ${k.ai_verdict} (${k.ai_confidence} confidence)${override}${flags}`,\n  `*Version check:* ${k.version_status}  |  *CVSS:* ${k.cvss_score ?? 'n/a'}  |  *EPSS:* ${pct(k.epss)}  |  *Ransomware use:* ${esc(k.knownRansomwareCampaignUse)}`,\n  `*Due:* ${due}`,\n  `*Hosts:*\\n${hosts}`,\n  `*Summary:* ${esc(k.ai_summary)}`,\n  `*Exploit preconditions:* ${esc(k.exploit_preconditions || 'none stated')}`,\n  `*Remediation:*\\n${steps}`,\n  cveOk ? `<https://nvd.nist.gov/vuln/detail/${k.cveID}|NVD entry>` : '',\n].filter(Boolean).join('\\n');\n\nreturn { json: { ...k, slack_text } };"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3232,
+        -64
+      ],
+      "id": "4d5f3c08-971b-4a5e-9533-12cb435d2664",
+      "name": "Format Slack Message"
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        3456,
+        -64
+      ],
+      "id": "aebe9d41-ba6b-48e1-8bb4-91c57a6ccce6",
+      "name": "Loop Over Items"
+    },
+    {
+      "parameters": {
+        "operation": "sendAndWait",
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "value": "C0D1C0034P8",
+          "mode": "id"
+        },
+        "message": "={{ $json.slack_text }}",
+        "approvalOptions": {
+          "values": {
+            "approvalType": "double",
+            "approveLabel": "Approve: file ticket",
+            "disapproveLabel": "Decline: Reject"
+          }
+        },
+        "options": {
+          "limitWaitTime": {
+            "values": {
+              "resumeAmount": 3,
+              "resumeUnit": "days"
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.7,
+      "position": [
+        3712,
+        48
+      ],
+      "id": "e59ea3c0-fd77-49d0-a0cf-f224e2ba2de2",
+      "name": "Request Approval",
+      "webhookId": "6fdcac6e-6e53-4dc3-9f3d-3b9124fb023b",
+      "credentials": {
+        "slackApi": {
+          "id": "lFohtKQ14Q4FPiQO",
+          "name": "Slack Bot (KEV Pipeline)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// The Slack node's output is only the button result, so get the ticket back from the loop\nconst ticket = $('Loop Over Items').first().json;\nconst approved = $json.data?.approved === true;\n\nreturn [{ json: {\n  ...ticket,\n  decision: approved ? 'approved' : 'rejected_or_expired',\n  decided_at: $json.data?.respondedAt ?? $now.toISO(),\n}}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3968,
+        48
+      ],
+      "id": "c31f0d7f-9401-402e-8f7c-27b895d0a9c2",
+      "name": "Record Decision"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "585f6949-31dc-41f4-a315-a35fc98f61d7",
+              "leftValue": "={{ $json.decision }}",
+              "rightValue": "approved",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        3680,
+        -160
+      ],
+      "id": "c602686d-6db2-4a9d-b002-9a99ade2584d",
+      "name": "Approved?"
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        3904,
+        -256
+      ],
+      "id": "7b9cf420-dde6-4a72-9351-1d681e367087",
+      "name": "File GitHub Issue (Phase 7)"
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        3904,
+        -96
+      ],
+      "id": "581ece0c-4ff0-4636-afed-6c78f5acd4f9",
+      "name": "Not Filed"
     }
   ],
   "pinData": {},
@@ -584,6 +721,86 @@
           }
         ]
       ]
+    },
+    "Validate Claude Output": {
+      "main": [
+        [
+          {
+            "node": "Format Slack Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Slack Message": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Items",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Loop Over Items": {
+      "main": [
+        [
+          {
+            "node": "Approved?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Request Approval",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Request Approval": {
+      "main": [
+        [
+          {
+            "node": "Record Decision",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Record Decision": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Items",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Approved?": {
+      "main": [
+        [
+          {
+            "node": "File GitHub Issue (Phase 7)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Not Filed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
     }
   },
   "active": false,
@@ -591,8 +808,9 @@
     "executionOrder": "v1",
     "binaryMode": "separate"
   },
-  "versionId": "d4de0973-6b29-4ee0-a199-b65a13b3ba5f",
+  "versionId": "ce481be0-e1d0-4c3e-8b45-c1a12e87ee8f",
   "meta": {
+    "templateCredsSetupCompleted": true,
     "instanceId": "d729e57eca5d0fcd9b6579efbc22b444c30d41fabc342ab5d452e8abe0b14776"
   },
   "nodeGroups": [],

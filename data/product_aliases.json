@@ -5,7 +5,7 @@
     "windows": {"vendor": "Microswoft", "products": ["Windows", "Win32k", "Windows SMB"]},
     "microsoft office": {"vendor": "Microsoft", "products": ["Office", "Word", "Excel", "Outlook", "PowerPoint"]},
     "macos": {"vendor": "Apple", "products": ["macOS", "Multiple Products"]},
-    "safari": {"vendor": "Apple", "products": ["Safari", "WebKit", "Multiple Products"]},
+    "safari": {"vendor": "Apple", "products": ["Safari", "WebKit"]},
     "adobe acrobat reader dc": {"vendor": "Adobe", "products": ["Acrobat", "Reader"]},
     "7-zip": {"vendor": "7-Zip", "products": ["7-Zip"]},
     "winrar": {"vendor": "RARLAB", "products": ["WinRAR"]},

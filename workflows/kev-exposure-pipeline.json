@@ -124,12 +124,94 @@
       "type": "n8n-nodes-base.removeDuplicates",
       "typeVersion": 2,
       "position": [
-        912,
+        896,
         -64
       ],
       "id": "2cd1de19-f269-46ab-9935-d97788f3ea25",
       "name": "Skip Already-Processed KEVs",
       "disabled": true
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        1072,
+        -64
+      ],
+      "id": "0ca139c1-4f3b-43b4-b6fb-be67e3672448",
+      "name": "New KEVs"
+    },
+    {
+      "parameters": {
+        "fileSelector": "/data/inventory.sample.csv",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.readWriteFile",
+      "typeVersion": 1.1,
+      "position": [
+        1216,
+        -64
+      ],
+      "id": "9facc357-f087-4c95-bd35-93099a077b6e",
+      "name": "Read Inventory File",
+      "executeOnce": true
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1.2,
+      "position": [
+        1376,
+        -64
+      ],
+      "id": "fb7e1968-8682-435d-8d0d-e49b1316de0d",
+      "name": "Parse Inventory"
+    },
+    {
+      "parameters": {
+        "fileSelector": "/data/product_aliases.json",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.readWriteFile",
+      "typeVersion": 1.1,
+      "position": [
+        1536,
+        -64
+      ],
+      "id": "5550f1bd-719c-4261-9e31-68e739525afb",
+      "name": "Read Alias File",
+      "executeOnce": true
+    },
+    {
+      "parameters": {
+        "operation": "fromJson",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1.2,
+      "position": [
+        1680,
+        -64
+      ],
+      "id": "a0e12cf1-4453-4160-a9e8-0d7caaa61990",
+      "name": "Parse Aliases",
+      "executeOnce": true
+    },
+    {
+      "parameters": {
+        "jsCode": "// Inputs from earlier nodes\nconst kevs = $('New KEVs').all().map(i => i.json);\nconst inventory = $('Parse Inventory').all().map(i => i.json);\nconst aliasItem = $('Parse Aliases').first().json;\nconst aliases = aliasItem.data ?? aliasItem;\n\n// Lowercase and trim, so \"Google Chrome \" and \"google chrome\" compare equal\nconst norm = s => String(s ?? '').toLowerCase().trim();\n\n// Group inventory rows by software name: one entry per product, listing every host that has it\nconst bySoftware = {};\nfor (const row of inventory) {\n  const key = norm(row.software_name);\n  (bySoftware[key] ??= []).push(row);\n}\n\nconst matches = [];\n\nfor (const kev of kevs) {\n  const kevVendor = norm(kev.vendorProject);\n  const kevProduct = norm(kev.product);\n\n  for (const [softwareName, rows] of Object.entries(bySoftware)) {\n    const alias = aliases[softwareName];\n    if (!alias) continue;                                    // no mapping: can't check this software\n\n    if (norm(alias.vendor) !== kevVendor) continue;          // vendor must match exactly\n\n    const productHit = alias.products.some(p => kevProduct.includes(norm(p)));\n    if (!productHit) continue;                               // product must contain a pattern\n\n    matches.push({\n      json: {\n        cveID: kev.cveID,\n        vendorProject: kev.vendorProject,\n        product: kev.product,\n        vulnerabilityName: kev.vulnerabilityName,\n        shortDescription: kev.shortDescription,\n        requiredAction: kev.requiredAction,\n        dateAdded: kev.dateAdded,\n        dueDate: kev.dueDate,\n        knownRansomwareCampaignUse: kev.knownRansomwareCampaignUse,\n        matched_software: rows[0].software_name,\n        affected_hosts: rows.map(r => ({\n          hostname: r.hostname,\n          os: r.os,\n          version: r.version,\n          collected_at: r.collected_at,\n          host_count: rows.length,\n        })),\n        match_basis: `vendor \"${alias.vendor}\" and product contains one of: ${alias.products.join(', ')}`,\n      },\n    });\n  }\n}\n\nreturn matches;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1856,
+        -64
+      ],
+      "id": "9a91370b-e065-425d-917e-ef900c7bd57d",
+      "name": "Match KEVs to Inventory"
     }
   ],
   "pinData": {},
@@ -199,6 +281,72 @@
           }
         ]
       ]
+    },
+    "Skip Already-Processed KEVs": {
+      "main": [
+        [
+          {
+            "node": "New KEVs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "New KEVs": {
+      "main": [
+        [
+          {
+            "node": "Read Inventory File",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Inventory File": {
+      "main": [
+        [
+          {
+            "node": "Parse Inventory",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Inventory": {
+      "main": [
+        [
+          {
+            "node": "Read Alias File",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Alias File": {
+      "main": [
+        [
+          {
+            "node": "Parse Aliases",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Aliases": {
+      "main": [
+        [
+          {
+            "node": "Match KEVs to Inventory",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
     }
   },
   "active": false,
@@ -206,7 +354,7 @@
     "executionOrder": "v1",
     "binaryMode": "separate"
   },
-  "versionId": "ead981d3-e0dd-4534-969b-353d5e24d211",
+  "versionId": "6efff840-5abd-44bd-941e-2cad20d53a79",
   "meta": {
     "instanceId": "d729e57eca5d0fcd9b6579efbc22b444c30d41fabc342ab5d452e8abe0b14776"
   },

@@ -212,6 +212,96 @@
       ],
       "id": "9a91370b-e065-425d-917e-ef900c7bd57d",
       "name": "Match KEVs to Inventory"
+    },
+    {
+      "parameters": {
+        "url": "=https://api.first.org/data/v1/epss?cve={{ $('Match KEVs to Inventory').item.json.cveID }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        2032,
+        -64
+      ],
+      "id": "b43ad14c-936e-4ef0-a36e-70f67c1d9644",
+      "name": "Get EPSS Score",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "url": "=https://services.nvd.nist.gov/rest/json/cves/2.0?cveId={{ $('Match KEVs to Inventory').item.json.cveID }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "batching": {
+            "batch": {
+              "batchSize": 1
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        2192,
+        -64
+      ],
+      "id": "590ca498-de1c-43f7-a569-985925e14d4c",
+      "name": "Get NVD Details",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "FPGktJLz4uJRNcHI",
+          "name": "NVD API Key"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const matches = $('Match KEVs to Inventory').all().map(i => i.json);\nconst aliasItem = $('Parse Aliases').first().json;\nconst aliases = aliasItem.data ?? aliasItem;\nconst norm = s => String(s ?? '').toLowerCase().trim();\n\n// Look up EPSS and NVD responses by CVE ID\nconst epssByCve = {};\nfor (const it of $('Get EPSS Score').all()) {\n  for (const row of (it.json.data ?? [])) epssByCve[row.cve] = row;\n}\nconst nvdByCve = {};\nfor (const it of $('Get NVD Details').all()) {\n  const cve = it.json.vulnerabilities?.[0]?.cve;\n  if (cve) nvdByCve[cve.id] = cve;\n}\n\n// Compare version strings like \"131.0.6778.86\" and \"123.0.6312.122\". Returns -1, 0 or 1.\nfunction compareVersions(a, b) {\n  const pa = String(a).split(/[.\\-_]/).map(x => parseInt(x, 10) || 0);\n  const pb = String(b).split(/[.\\-_]/).map(x => parseInt(x, 10) || 0);\n  const len = Math.max(pa.length, pb.length);\n  for (let i = 0; i < len; i++) {\n    const x = pa[i] ?? 0, y = pb[i] ?? 0;\n    if (x !== y) return x < y ? -1 : 1;\n  }\n  return 0;\n}\n\n// Is a version inside one NVD range?\nfunction inRange(version, m) {\n  const cpeVersion = m.criteria.split(':')[5];\n  if (cpeVersion && cpeVersion !== '*' && cpeVersion !== '-') {\n    return compareVersions(version, cpeVersion) === 0;     // one exact version listed\n  }\n  if (m.versionStartIncluding && compareVersions(version, m.versionStartIncluding) < 0) return false;\n  if (m.versionStartExcluding && compareVersions(version, m.versionStartExcluding) <= 0) return false;\n  if (m.versionEndIncluding && compareVersions(version, m.versionEndIncluding) > 0) return false;\n  if (m.versionEndExcluding && compareVersions(version, m.versionEndExcluding) >= 0) return false;\n  return true;\n}\n\n// Every vulnerable product entry NVD lists for a CVE\nfunction vulnerableCpes(nvd) {\n  const out = [];\n  for (const config of nvd?.configurations ?? []) {\n    for (const node of config.nodes ?? []) {\n      for (const m of node.cpeMatch ?? []) if (m.vulnerable) out.push(m);\n    }\n  }\n  return out;\n}\n\n// Newest CVSS version available\nfunction cvssOf(nvd) {\n  const metrics = nvd?.metrics ?? {};\n  for (const key of ['cvssMetricV40', 'cvssMetricV31', 'cvssMetricV30', 'cvssMetricV2']) {\n    const d = metrics[key]?.[0]?.cvssData;\n    if (d) return { score: d.baseScore, severity: d.baseSeverity ?? metrics[key][0].baseSeverity ?? null, version: d.version };\n  }\n  return { score: null, severity: null, version: null };\n}\n\nconst results = [];\nfor (const m of matches) {\n  const nvd = nvdByCve[m.cveID];\n  const alias = aliases[norm(m.matched_software)] ?? {};\n  const ourCpes = (alias.cpe ?? []).map(norm);\n  const allCpes = vulnerableCpes(nvd);\n\n  // Keep only NVD entries for OUR product, e.g. \"apache:http_server\"\n  const relevant = allCpes.filter(c => {\n    const [, , , vendor, product] = c.criteria.split(':');\n    return ourCpes.some(p => `${vendor}:${product}`.startsWith(p));\n  });\n\n  // Decide per host\n  const hosts = m.affected_hosts.map(h => {\n    let status;\n    if (!nvd) status = 'unknown';                               // NVD lookup failed\n    else if (allCpes.length === 0) status = 'unknown';          // NVD hasn't analyzed it yet\n    else if (relevant.length === 0) status = 'product_not_listed';\n    else if (!h.version) status = 'unknown';                    // no version to compare\n    else status = relevant.some(r => inRange(h.version, r)) ? 'affected' : 'not_affected';\n    return { ...h, version_status: status };\n  });\n\n  // Overall status for this match\n  const statuses = hosts.map(h => h.version_status);\n  let version_status;\n  if (statuses.includes('affected')) version_status = 'affected';\n  else if (statuses.every(s => s === 'not_affected')) version_status = 'not_affected';\n  else if (statuses.every(s => s === 'product_not_listed')) version_status = 'product_not_listed';\n  else version_status = 'unknown';\n\n  const epssRow = epssByCve[m.cveID];\n  const epss = epssRow ? Number(epssRow.epss) : null;\n  const epss_percentile = epssRow ? Number(epssRow.percentile) : null;\n  const cvss = cvssOf(nvd);\n  const ransomware = m.knownRansomwareCampaignUse === 'Known';\n\n  // Deterministic priority: rules decide urgency, not the LLM\n  let priority = 'medium';\n  if (ransomware || (epss ?? 0) >= 0.5 || (cvss.score ?? 0) >= 9) priority = 'critical';\n  else if ((cvss.score ?? 0) >= 7 || (epss ?? 0) >= 0.1) priority = 'high';\n\n  results.push({ json: {\n    ...m,\n    affected_hosts: hosts,\n    version_status,\n    nvd_ranges: relevant.map(r => ({\n      cpe: r.criteria,\n      start_including: r.versionStartIncluding ?? null,\n      start_excluding: r.versionStartExcluding ?? null,\n      end_including: r.versionEndIncluding ?? null,\n      end_excluding: r.versionEndExcluding ?? null,\n    })),\n    cvss_score: cvss.score,\n    cvss_severity: cvss.severity,\n    cvss_version: cvss.version,\n    epss,\n    epss_percentile,\n    priority,\n  }});\n}\nreturn results;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2352,
+        -64
+      ],
+      "id": "ac8ed99f-01e4-4497-9f6c-002bd67ebf04",
+      "name": "Assess Version & Severity"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "7bc4a091-e5d6-486c-a0c6-1ba8299e4640",
+              "leftValue": "={{ $json.version_status }}",
+              "rightValue": "not_affected",
+              "operator": {
+                "type": "string",
+                "operation": "notEquals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.filter",
+      "typeVersion": 2.4,
+      "position": [
+        2512,
+        -64
+      ],
+      "id": "cf998727-0596-4ffe-b59f-10e57577c995",
+      "name": "Drop Patched"
     }
   ],
   "pinData": {},
@@ -347,6 +437,50 @@
           }
         ]
       ]
+    },
+    "Match KEVs to Inventory": {
+      "main": [
+        [
+          {
+            "node": "Get EPSS Score",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get EPSS Score": {
+      "main": [
+        [
+          {
+            "node": "Get NVD Details",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get NVD Details": {
+      "main": [
+        [
+          {
+            "node": "Assess Version & Severity",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Assess Version & Severity": {
+      "main": [
+        [
+          {
+            "node": "Drop Patched",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
     }
   },
   "active": false,
@@ -354,7 +488,7 @@
     "executionOrder": "v1",
     "binaryMode": "separate"
   },
-  "versionId": "6efff840-5abd-44bd-941e-2cad20d53a79",
+  "versionId": "2cdc4de5-a9aa-49e0-8ee7-bb5de6806d62",
   "meta": {
     "instanceId": "d729e57eca5d0fcd9b6579efbc22b444c30d41fabc342ab5d452e8abe0b14776"
   },

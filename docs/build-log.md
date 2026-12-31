@@ -41,3 +41,47 @@
     - After reviewing the 6 matches, looks like majority of them were false positives (1 real exposure out of 6)
         - The 5 false positives fall into two groups (version false positives, and wrong-product false positives)
 - My first matching pass produced 6 matches, and only 1 was a real exposure. Two were already-patched versions and three were vague vendor naming. That's why the design adds version data and then an LLM review step before a human approves anything.
+
+## 2026-12-31 - Phase 4: Version checks and severity scores (NVD + EPSS)
+**Goal:** Remove matches where the installed version is already patched, and give each remaining item a severity and exploit-likelihood score, so only actionable items reach review.
+## Phase 4: What I built
+    - Added NVD CPE prefixes (`cpe` arrays) to `data/product_aliases.json` so the pipeline can find each product's entries in NVD.
+    - **Get EPSS Score** (HTTP Request): FIRST EPSS API, one request per match. On Error = Continue.
+    - **Get NVD Details** (HTTP Request): NVD CVE API 2.0, one request per match. Batching: 1 item per 1000 ms to stay under NVD's rate limit (~50 requests/30s with a key).
+    - NVD API key stored as an n8n **Header Auth credential** (header `apiKey`), not in the URL, so it is encrypted and kept out of exported workflow JSON.
+    - **Assess Version & Severity** (Code node): compares each host's version to NVD's vulnerable version ranges and assigns a status (`affected`, `not_affected`, `product_not_listed`, `unknown`). Adds CVSS, EPSS and a rule-based priority.
+    - **Drop Patched** (Filter): removes `not_affected` items only.
+### Phase 4: Design decisions
+    - **Fail safe:** only `not_affected` is dropped automatically, because it requires NVD evidence that the version is outside every vulnerable range. `unknown` and `product_not_listed` move on to review.
+    - **Deterministic priority:** critical = known ransomware use, EPSS ≥ 0.5, or CVSS ≥ 9. High = CVSS ≥ 7 or EPSS ≥ 0.1. Otherwise medium. Rules decide urgency, not the LLM, so results are repeatable and explainable.
+    - **CVSS + EPSS together:** CVSS measures how severe a flaw is. EPSS measures how likely it is to be exploited in the next 30 days.
+    - **On Error = Continue:** a failed lookup leaves scores empty instead of stopping the run. Missing enrichment shouldn't block an alert.
+### Phase 4: Results
+    - KEV catalog: [fill in total] KEVs, [fill in] added in the last 30 days.
+    - 6 matches entered Assess: the 4 from Phase 3 (after narrowing the Safari alias) plus 2 Windows KEVs CISA added Dec 10 and Dec 16.
+| CVE | Product | Status | Priority | Outcome |
+|---|---|---|---|---|
+| CVE-2024-38474 | Apache 2.4.58 | affected (fixed in 2.4.60) | critical (CVSS 9.8) | Kept, true positive |
+| CVE-2022-26771 | macOS | product_not_listed (NVD lists iOS/iPadOS/watchOS/tvOS only) | high | Kept, for review |
+| CVE-2024-3157 | Chrome 131 | not_affected (fixed in 123.0.6312.122) | — | Dropped |
+| CVE-2022-32793 | macOS 15.1 | not_affected (range 12.0 to before 12.5) | — | Dropped |
+| CVE-2026-145705 | Windows HTTP.sys | not_affected (26H2 fixed in build 10.0.26300.10185) | — | Dropped |
+| CVE-2026-105519 | Windows IIS | not_affected | — | Dropped |
+**Phase 3 → Phase 4: 6 matches → 2 items needing attention.**
+### Phase 4: Bug found and fixed: Windows false positive
+The first run marked CVE-2026-145705 as `affected`. Two causes:
+    1. **Incomplete inventory version.** The sample had `10.0.26100` with no patch level (UBR). The missing number was compared as 0, so it looked unpatched.
+    2. **Alias too broad.** `microsoft:windows_11` matched every Windows 11 release in NVD (24H2, 25H2, 26H1, 26H2). Most ranges only have an upper bound, so my version fell under another release's range by accident.
+**Fix:** set WIN-LAB01's Windows version to my own PC's real build (26H2, `10.0.26300.10251`, from the registry: DisplayVersion, CurrentBuild, UBR) and narrowed the alias to `microsoft:windows_11_26h2`. On rerun, both Windows CVEs correctly came back `not_affected`.
+**Lesson:** a confident wrong answer is worse than "unknown." Verify automation output against the source data before trusting it.
+### Phase 4: Known limitations
+    - `compareVersions` splits on dots and dashes and compares numbers. It works for most products but not every vendor's version scheme.
+    - NVD configurations that combine conditions (e.g. "app X only when running on OS Y") are simplified to "any vulnerable entry for our product."
+    - The alias file applies to every host, so the Windows release is set globally. Project 2's collector will record the release and full build per host.
+    - Version checks can't see configuration (e.g. whether IIS is installed). That judgment goes to Claude and a human in Phase 5.
+    - Note: the WIN-LAB01 Windows version is real data from my own patched PC. Everything else in the sample inventory is fictional.
+### Phase 4: Security checks
+    - [ ] Searched the exported workflow JSON for the NVD API key. Not present, only the credential name.
+    - [ ] No secrets in the commit (`git diff --staged` reviewed).
+
+## 2026-12-31 - Phase 5:

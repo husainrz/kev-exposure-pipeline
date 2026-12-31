@@ -1,14 +1,14 @@
 {
-    "_comment": "Maps inventory software names (lowercase) to CISA KEV vendorProject and product name patterns.",
-    "google chrome": {"vendor": "Google", "products": ["Chromium", "Chrome"]},
-    "microsoft edge": {"vendor": "Microsoft", "products": ["Edge", "Chromium"]},
-    "windows": {"vendor": "Microswoft", "products": ["Windows", "Win32k", "Windows SMB"]},
-    "microsoft office": {"vendor": "Microsoft", "products": ["Office", "Word", "Excel", "Outlook", "PowerPoint"]},
-    "macos": {"vendor": "Apple", "products": ["macOS", "Multiple Products"]},
-    "safari": {"vendor": "Apple", "products": ["Safari", "WebKit"]},
-    "adobe acrobat reader dc": {"vendor": "Adobe", "products": ["Acrobat", "Reader"]},
-    "7-zip": {"vendor": "7-Zip", "products": ["7-Zip"]},
-    "winrar": {"vendor": "RARLAB", "products": ["WinRAR"]},
-    "apache http server": {"vendor": "Apache", "products": ["HTTP Server"]},
-    "zoom workplace": {"vendor": "Zoom", "products": ["Zoom"]}
+  "_comment": "Maps inventory software names (lowercase) to CISA KEV naming (vendor, products) and NVD CPE vendor:product prefixes (cpe).",
+  "google chrome": { "vendor": "Google", "products": ["Chromium", "Chrome"], "cpe": ["google:chrome"] },
+  "microsoft edge": { "vendor": "Microsoft", "products": ["Edge", "Chromium"], "cpe": ["microsoft:edge"] },
+  "windows": { "vendor": "Microsoft", "products": ["Windows", "Win32k", "Windows SMB"], "cpe": ["microsoft:windows_11_26h2", "microsoft:windows_10"] },
+  "microsoft office": { "vendor": "Microsoft", "products": ["Office", "Word", "Excel", "Outlook"], "cpe": ["microsoft:office", "microsoft:365_apps"] },
+  "macos": { "vendor": "Apple", "products": ["macOS", "Multiple Products"], "cpe": ["apple:macos", "apple:mac_os_x"] },
+  "safari": { "vendor": "Apple", "products": ["Safari", "WebKit"], "cpe": ["apple:safari"] },
+  "adobe acrobat reader dc": { "vendor": "Adobe", "products": ["Acrobat", "Reader"], "cpe": ["adobe:acrobat_reader_dc", "adobe:acrobat_dc"] },
+  "7-zip": { "vendor": "7-Zip", "products": ["7-Zip"], "cpe": ["7-zip:7-zip"] },
+  "winrar": { "vendor": "RARLAB", "products": ["WinRAR"], "cpe": ["rarlab:winrar"] },
+  "apache http server": { "vendor": "Apache", "products": ["HTTP Server"], "cpe": ["apache:http_server"] },
+  "zoom workplace": { "vendor": "Zoom", "products": ["Zoom"], "cpe": ["zoom:workplace", "zoom:zoom"] }
 }

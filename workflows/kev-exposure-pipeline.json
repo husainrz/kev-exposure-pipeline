@@ -376,13 +376,13 @@
     {
       "parameters": {
         "mode": "runOnceForEachItem",
-        "jsCode": "const k = $json;\n\n// Slack treats & < > as control characters, so escape anything from feeds or the LLM\nconst esc = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\nconst pct = v => (v == null ? 'n/a' : (v * 100).toFixed(1) + '%');\n\n// Only build an NVD link if the CVE ID has the expected format\nconst cveOk = /^CVE-\\d{4}-\\d{4,}$/.test(k.cveID);\n\nconst due = k.days_until_due == null ? 'n/a'\n  : k.overdue ? `${esc(k.dueDate)} (*${-k.days_until_due} days overdue*)`\n  : `${esc(k.dueDate)} (${k.days_until_due} days left)`;\n\nconst override = k.ai_verdict_raw && k.ai_verdict !== k.ai_verdict_raw\n  ? ` (Claude said ${k.ai_verdict_raw}, overridden by guardrails)` : '';\nconst flags = k.guardrail_flags.length ? `\\n:warning: *Guardrail flags:* ${k.guardrail_flags.join(', ')}` : '';\n\nconst hosts = k.affected_hosts\n  .map(h => `• ${esc(h.hostname)} (${esc(h.os)}, ${esc(h.version)}): ${h.version_status}`)\n  .join('\\n');\nconst steps = k.remediation_steps.length\n  ? k.remediation_steps.map((s, i) => `${i + 1}. ${esc(s)}`).join('\\n')\n  : '_none provided_';\n\nconst slack_text = [\n  `*${esc(k.ticket_title)}*`,\n  `*AI verdict:* ${k.ai_verdict} (${k.ai_confidence} confidence)${override}${flags}`,\n  `*Version check:* ${k.version_status}  |  *CVSS:* ${k.cvss_score ?? 'n/a'}  |  *EPSS:* ${pct(k.epss)}  |  *Ransomware use:* ${esc(k.knownRansomwareCampaignUse)}`,\n  `*Due:* ${due}`,\n  `*Hosts:*\\n${hosts}`,\n  `*Summary:* ${esc(k.ai_summary)}`,\n  `*Exploit preconditions:* ${esc(k.exploit_preconditions || 'none stated')}`,\n  `*Remediation:*\\n${steps}`,\n  cveOk ? `<https://nvd.nist.gov/vuln/detail/${k.cveID}|NVD entry>` : '',\n].filter(Boolean).join('\\n');\n\nreturn { json: { ...k, slack_text } };"
+        "jsCode": "const k = $json;\n\n// Slack treats & < > as control characters, so escape anything from feeds or the LLM\nconst esc = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\nconst pct = v => (v == null ? 'n/a' : (v * 100).toFixed(1) + '%');\n\n// Only build an NVD link if the CVE ID has the expected format\nconst cveOk = /^CVE-\\d{4}-\\d{4,}$/.test(k.cveID);\n\nconst due = k.days_until_due == null ? 'n/a'\n  : k.overdue ? `${esc(k.dueDate)} (*${-k.days_until_due} days overdue*)`\n  : `${esc(k.dueDate)} (${k.days_until_due} days left)`;\n\nconst override = k.ai_verdict_raw && k.ai_verdict !== k.ai_verdict_raw\n  ? ` (Claude said ${k.ai_verdict_raw}, overridden by guardrails)` : '';\nconst flags = k.guardrail_flags.length ? `\\n:warning: *Guardrail flags:* ${k.guardrail_flags.join(', ')}` : '';\nconst ticketNote = k.ticket_check === 'unavailable' ? '\\n:warning: Could not check GitHub for an existing ticket; this may be a duplicate.' : '';\n\nconst hosts = k.affected_hosts\n  .map(h => `• ${esc(h.hostname)} (${esc(h.os)}, ${esc(h.version)}): ${h.version_status}`)\n  .join('\\n');\nconst steps = k.remediation_steps.length\n  ? k.remediation_steps.map((s, i) => `${i + 1}. ${esc(s)}`).join('\\n')\n  : '_none provided_';\n\nconst slack_text = [\n  `*${esc(k.ticket_title)}*`,\n  `*AI verdict:* ${k.ai_verdict} (${k.ai_confidence} confidence)${override}${flags}${ticketNote}`,\n  `*Version check:* ${k.version_status}  |  *CVSS:* ${k.cvss_score ?? 'n/a'}  |  *EPSS:* ${pct(k.epss)}  |  *Ransomware use:* ${esc(k.knownRansomwareCampaignUse)}`,\n  `*Due:* ${due}`,\n  `*Hosts:*\\n${hosts}`,\n  `*Summary:* ${esc(k.ai_summary)}`,\n  `*Exploit preconditions:* ${esc(k.exploit_preconditions || 'none stated')}`,\n  `*Remediation:*\\n${steps}`,\n  cveOk ? `<https://nvd.nist.gov/vuln/detail/${k.cveID}|NVD entry>` : '',\n].filter(Boolean).join('\\n');\n\nreturn { json: { ...k, slack_text } };"
       },
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        3232,
-        -64
+        3856,
+        -16
       ],
       "id": "4d5f3c08-971b-4a5e-9533-12cb435d2664",
       "name": "Format Slack Message"
@@ -394,8 +394,8 @@
       "type": "n8n-nodes-base.splitInBatches",
       "typeVersion": 3,
       "position": [
-        3456,
-        -64
+        4080,
+        -16
       ],
       "id": "aebe9d41-ba6b-48e1-8bb4-91c57a6ccce6",
       "name": "Loop Over Items"
@@ -429,8 +429,8 @@
       "type": "n8n-nodes-base.slack",
       "typeVersion": 2.7,
       "position": [
-        3712,
-        48
+        4336,
+        96
       ],
       "id": "e59ea3c0-fd77-49d0-a0cf-f224e2ba2de2",
       "name": "Request Approval",
@@ -449,8 +449,8 @@
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        3968,
-        48
+        4592,
+        96
       ],
       "id": "c31f0d7f-9401-402e-8f7c-27b895d0a9c2",
       "name": "Record Decision"
@@ -482,8 +482,8 @@
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.4,
       "position": [
-        3680,
-        -160
+        4304,
+        -112
       ],
       "id": "c602686d-6db2-4a9d-b002-9a99ade2584d",
       "name": "Approved?"
@@ -493,22 +493,178 @@
       "type": "n8n-nodes-base.noOp",
       "typeVersion": 1,
       "position": [
-        3904,
-        -256
+        4528,
+        -48
       ],
-      "id": "7b9cf420-dde6-4a72-9351-1d681e367087",
-      "name": "File GitHub Issue (Phase 7)"
+      "id": "581ece0c-4ff0-4636-afed-6c78f5acd4f9",
+      "name": "Not Filed"
+    },
+    {
+      "parameters": {
+        "url": "https://api.github.com/repos/husainrz/kev-exposure-tickets/issues?state=open&labels=kev-pipeline&per_page=100",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Accept",
+              "value": "application/vnd.github+json"
+            },
+            {
+              "name": "X-GitHub-Api-Version",
+              "value": "2022-11-28"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        3248,
+        -64
+      ],
+      "id": "6cfe13c0-b119-4cc7-8e04-dbe82221b448",
+      "name": "Check Existing Tickets",
+      "executeOnce": true,
+      "alwaysOutputData": true,
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "fSERSEi75OeHArX1",
+          "name": "GitHub Tickets Token"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $('Validate Claude Output').all().map(i => i.json);\nconst resp = $input.all().map(i => i.json);\n\n// If GitHub couldn't be reached, don't suppress anything: send everything to Slack with a warning\nconst lookupFailed = resp.some(r => r.error);\n\nconst openByCve = {};\nif (!lookupFailed) {\n  for (const issue of resp) {\n    if (!issue.title || issue.pull_request) continue;          // skip the empty item and any pull requests\n    const m = String(issue.title).match(/CVE-\\d{4}-\\d{4,}/);\n    if (m) openByCve[m[0]] = issue;\n  }\n}\n\nreturn items.map(k => {\n  const hit = openByCve[k.cveID];\n  return { json: {\n    ...k,\n    already_tracked: Boolean(hit),\n    existing_issue_number: hit?.number ?? null,\n    existing_issue_url: hit?.html_url ?? null,\n    ticket_check: lookupFailed ? 'unavailable' : 'ok',\n  }};\n});"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3456,
+        -64
+      ],
+      "id": "fa7fbc2d-70fb-438f-817c-929010637dda",
+      "name": "Flag Already Tracked"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "85f810fe-43d3-4887-9a6f-3b96d0351861",
+              "leftValue": "={{ $json.already_tracked }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        3632,
+        -64
+      ],
+      "id": "417c37b4-241b-4744-afbd-d8ea5d0161b2",
+      "name": "Already Tracked?"
     },
     {
       "parameters": {},
       "type": "n8n-nodes-base.noOp",
       "typeVersion": 1,
       "position": [
-        3904,
-        -96
+        3856,
+        -160
       ],
-      "id": "581ece0c-4ff0-4636-afed-6c78f5acd4f9",
-      "name": "Not Filed"
+      "id": "aef8c352-b19b-48f1-ac1f-08e7d6e1699f",
+      "name": "Already Tracked"
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        4528,
+        -208
+      ],
+      "id": "7b9cf420-dde6-4a72-9351-1d681e367087",
+      "name": "Approved Items"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const k = $json;\n\n// Table cells: escape pipes, drop < >, break @mentions, keep on one line\nconst cell = s => String(s ?? 'n/a').replace(/\\|/g, '\\\\|').replace(/[<>]/g, '').replace(/@(?=\\w)/g, '@\\u200B').replace(/\\r?\\n/g, ' ');\n// Paragraph text: drop < >, break @mentions\nconst text = s => String(s ?? '').replace(/[<>]/g, '').replace(/@(?=\\w)/g, '@\\u200B');\n\nconst cveOk = /^CVE-\\d{4}-\\d{4,}$/.test(k.cveID);\nconst pct = v => (v == null ? 'n/a' : (v * 100).toFixed(1) + '%');\nconst due = k.days_until_due == null ? 'n/a'\n  : k.overdue ? `${cell(k.dueDate)} (**${-k.days_until_due} days overdue**)`\n  : `${cell(k.dueDate)} (${k.days_until_due} days left)`;\nconst cvss = k.cvss_score == null ? 'n/a' : `${k.cvss_score} (${k.cvss_severity}, CVSS v${k.cvss_version})`;\n\nconst range = r => {\n  const lo = r.start_including ? `from ${r.start_including}` : r.start_excluding ? `after ${r.start_excluding}` : 'all versions';\n  const hi = r.end_excluding ? ` before ${r.end_excluding}` : r.end_including ? ` through ${r.end_including}` : '';\n  return `- \\`${cell(r.cpe)}\\`: ${lo}${hi}`;\n};\n\nconst body = [\n  '## Summary',\n  text(k.ai_summary),\n  '',\n  '| Field | Value |',\n  '|---|---|',\n  `| CVE | ${cveOk ? `[${k.cveID}](https://nvd.nist.gov/vuln/detail/${k.cveID})` : cell(k.cveID)} |`,\n  `| Vulnerability | ${cell(k.vulnerabilityName)} |`,\n  `| Priority | **${cell(k.priority)}** |`,\n  `| Version check | ${cell(k.version_status)} |`,\n  `| CVSS | ${cell(cvss)} |`,\n  `| EPSS | ${pct(k.epss)} (percentile ${pct(k.epss_percentile)}) |`,\n  `| Known ransomware use | ${cell(k.knownRansomwareCampaignUse)} |`,\n  `| Added to KEV | ${cell(k.dateAdded)} |`,\n  `| CISA due date | ${due} |`,\n  '',\n  '## Affected hosts',\n  '| Host | OS | Installed version | Status |',\n  '|---|---|---|---|',\n  ...k.affected_hosts.map(h => `| ${cell(h.hostname)} | ${cell(h.os)} | ${cell(h.version)} | ${cell(h.version_status)} |`),\n  '',\n  '## Vulnerable versions (NVD)',\n  ...(k.nvd_ranges.length ? k.nvd_ranges.map(range) : ['- NVD lists no ranges for this product']),\n  '',\n  '## Exploit preconditions',\n  text(k.exploit_preconditions || 'None stated.'),\n  '',\n  '## Remediation',\n  ...(k.remediation_steps.length ? k.remediation_steps.map(s => `- [ ] ${text(s)}`) : ['- [ ] Review manually (no AI remediation steps)']),\n  '',\n  '## CISA required action',\n  text(k.requiredAction),\n  '',\n  '## AI review (advisory)',\n  `- Verdict: **${cell(k.ai_verdict)}** (${cell(k.ai_confidence)} confidence)` +\n    (k.ai_verdict_raw && k.ai_verdict_raw !== k.ai_verdict ? `; Claude said ${cell(k.ai_verdict_raw)}, overridden by guardrails` : ''),\n  `- Rationale: ${text(k.ai_rationale) || 'n/a'}`,\n  `- Guardrail flags: ${k.guardrail_flags.length ? k.guardrail_flags.join(', ') : 'none'}`,\n  `- Model: ${cell(k.ai_model)}`,\n  '',\n  '## Approval',\n  `Approved in Slack at ${cell(k.decided_at)}.`,\n  '',\n  '---',\n  '_Filed automatically by KEV Exposure Pipeline. AI-generated content is advisory; verify before acting._',\n].join('\\n');\n\nconst labels = ['kev-pipeline', `priority:${k.priority}`];\nif (k.overdue) labels.push('overdue');\nif (k.knownRansomwareCampaignUse === 'Known') labels.push('ransomware-known');\n\nreturn { json: { ...k, issue_title: k.ticket_title, issue_body: body.slice(0, 60000), issue_labels: labels } };"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4704,
+        -208
+      ],
+      "id": "4a268ea4-6330-461a-a406-e8c5675897b7",
+      "name": "Build Issue"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.github.com/repos/husainrz/kev-exposure-tickets/issues",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Accept",
+              "value": "application/vnd.github+json"
+            },
+            {
+              "name": "X-GitHub-Api-Version",
+              "value": "2022-11-28"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ title: $json.issue_title, body: $json.issue_body, labels: $json.issue_labels }) }}",
+        "options": {
+          "batching": {
+            "batch": {
+              "batchSize": 1
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        4928,
+        -208
+      ],
+      "id": "f7746029-5f51-4d2f-b33c-8adce889ebbe",
+      "name": "Create GitHub Issue",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "fSERSEi75OeHArX1",
+          "name": "GitHub Tickets Token"
+        }
+      },
+      "onError": "continueRegularOutput"
     }
   ],
   "pinData": {},
@@ -726,7 +882,7 @@
       "main": [
         [
           {
-            "node": "Format Slack Message",
+            "node": "Check Existing Tickets",
             "type": "main",
             "index": 0
           }
@@ -788,7 +944,7 @@
       "main": [
         [
           {
-            "node": "File GitHub Issue (Phase 7)",
+            "node": "Approved Items",
             "type": "main",
             "index": 0
           }
@@ -801,6 +957,68 @@
           }
         ]
       ]
+    },
+    "Check Existing Tickets": {
+      "main": [
+        [
+          {
+            "node": "Flag Already Tracked",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Flag Already Tracked": {
+      "main": [
+        [
+          {
+            "node": "Already Tracked?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Already Tracked?": {
+      "main": [
+        [
+          {
+            "node": "Already Tracked",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Format Slack Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Approved Items": {
+      "main": [
+        [
+          {
+            "node": "Build Issue",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Issue": {
+      "main": [
+        [
+          {
+            "node": "Create GitHub Issue",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
     }
   },
   "active": false,
@@ -808,7 +1026,7 @@
     "executionOrder": "v1",
     "binaryMode": "separate"
   },
-  "versionId": "ce481be0-e1d0-4c3e-8b45-c1a12e87ee8f",
+  "versionId": "012ca017-3ccc-44e1-9929-efcdb27f1d02",
   "meta": {
     "templateCredsSetupCompleted": true,
     "instanceId": "d729e57eca5d0fcd9b6579efbc22b444c30d41fabc342ab5d452e8abe0b14776"

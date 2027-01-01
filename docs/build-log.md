@@ -148,3 +148,36 @@ The first run marked CVE-2026-145705 as `affected`. Two causes:
 ### Phase 6: Security checks
     - [ ] Exported workflow JSON searched for `xoxb`, `sk-ant`, the signing secret, and the NVD key; none present.
     - [ ] No secrets in screenshots committed to the repo.
+
+## 2027-1-1 - Phase 7: GitHub Issues
+**Goal:** File each approved item as a GitHub Issue, without duplicates and without asking for approval on items that are already ticketed.
+### Phase 7: What I built
+    - **Private tickets repo** `kev-exposure-tickets`, with labels created manually: `kev-pipeline`, `priority:critical/high/medium`, `overdue`, `ransomware-known`.
+    - **Fine-grained GitHub token** `n8n-kev-tickets`: one repository (`kev-exposure-tickets`), one permission (Issues: read and write), 90-day expiration. Stored as an n8n Header Auth credential (`Authorization: Bearer ...`) restricted to `api.github.com`.
+    - **Check Existing Tickets** (HTTP GET, open issues labeled `kev-pipeline`): Execute Once, Always Output Data, On Error = Continue.
+    - **Flag Already Tracked** (Code): finds the CVE ID in each open issue title and marks matching items `already_tracked`.
+    - **Already Tracked?** (If): tracked items stop; new items go to Slack.
+    - **Build Issue** (Code): summary, facts table, affected hosts, NVD version ranges, exploit preconditions, remediation steps as checkboxes, CISA required action, AI review with any overrides, approval timestamp. Labels by priority, overdue status, and ransomware use.
+    - **Create GitHub Issue** (HTTP POST): batching 1/sec, On Error = Continue.
+### Phase 7: Design decisions
+    - **Tickets in a private repo.** Once real inventory data flows in (project 2), tickets describe real vulnerabilities on my devices, which is useful information for an attacker. Code stays public; tickets stay private.
+    - **Fine-grained token instead of classic.** A classic `repo` token can access every repo I own. This one is limited to one repo and one permission, and it expires. Production would use a GitHub App (short-lived tokens, not tied to a person).
+    - **Duplicate check before Slack, with GitHub as the source of truth.** n8n's memory can be lost if its storage is reset; the issue list can't. Checking before Slack means I'm never asked to approve something that's already ticketed.
+    - **Only open issues block a new ticket.** If an issue was closed but the CVE still matches, a new ticket is filed. Closed but still vulnerable means the fix failed or the ticket was closed too early.
+    - **Fail safe.** If GitHub can't be reached, nothing is marked as tracked. Items go to Slack with a "could not check for an existing ticket" warning. A possible duplicate is better than a missed alert.
+    - **Issue text is sanitized** (pipes escaped, `< >` removed, @mentions broken) so feed or LLM text can't break tables or notify people.
+### Phase 7: Issue found: 401 "Requires authentication"
+    - The first run failed to create the issue: GitHub returned 401 "Requires authentication," meaning no valid Authorization header was received (a bad token returns "Bad credentials" instead).
+    - Cause: the credential value didn't contain a properly formatted `Bearer <token>` header value.
+    - Fix: regenerated the token and re-entered the credential value as `Bearer ` followed by the new token.
+    - **Lesson:** because Create GitHub Issue is set to On Error = Continue, the run finished "successfully" without filing anything. I only noticed because I was watching. Phase 8 adds a run report that counts failed issue creations and alerts in Slack.
+### Phase 7: Test results
+    - **Run 1:** approved Apache, rejected macOS. Issue created: "[CRITICAL] [OVERDUE] CVE-2024-38474: Apache HTTP Server on 1 host," labeled `kev-pipeline`, `priority:critical`, `overdue`.
+    - **Run 2 (idempotency):** Apache was routed to Already Tracked with no Slack message. macOS was asked again (no ticket exists for it) and rejected.
+    - **Fail-safe test:** pointed Check Existing Tickets at a nonexistent repo; Apache went to Slack with the "could not check for an existing ticket" warning instead of being suppressed. URL restored afterward.
+### Phase 7: Known limitations
+    - The duplicate check reads up to 100 open issues (no pagination).
+    - Rejected items are re-asked each run until Phase 8 enables the cross-run duplicate filter.
+### Phase 7: Security checks
+    - [ ] Exported workflow JSON searched for `github_pat_`, `xoxb`, `sk-ant`, the Slack signing secret, and the NVD key; none present.
+    - [ ] Issue screenshot contains only sample data.

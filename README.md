@@ -1,29 +1,42 @@
 # KEV Exposure Pipeline
 
-A SOAR-style workflow built in n8n that checks CISA's Known Exploited Vulnerabilities (KEV) catalog, matches new entries against a software inventory, checks whether installed versions are actually vulnerable, uses Claude to review the results, asks a human to approve in Slack, and files approved items as GitHub Issues.
+A SOAR-style workflow built in n8n that checks CISA's Known Exploited Vulnerabilities (KEV) catalog, matches new entries against a software inventory, checks whether installed versions are actually vulnerable, uses Claude to review the results, asks a human to approve in Slack, and files approved items as GitHub Issues. Every human decision is recorded, so the pipeline never asks twice about something already decided.
 
-**Status:** in progress. Built: ingestion, matching, version checks, AI review, Slack approval, GitHub Issue filing with duplicate checks. Next: run reporting, error alerting, daily schedule.
+**Status:** in progress. Built: ingestion, matching, version checks, decision memory, AI review, Slack approval, GitHub Issue filing. Next: AI retry, run reporting, error alerting, daily schedule.
 
 ## How it works
 
 1. **Ingest:** Fetch the CISA KEV catalog and keep entries added in the last 30 days.
 2. **Match:** Compare each KEV to the inventory using an alias file that maps inventory software names to CISA's vendor/product naming.
 3. **Version check and scoring:** Look up each match in NVD (affected version ranges, CVSS) and FIRST EPSS (exploit probability). Code decides whether each host's version is in a vulnerable range and assigns a rule-based priority. Matches confirmed patched are dropped; uncertain ones continue.
-4. **AI review:** Claude reviews each remaining item and returns a structured, advisory verdict, exploit preconditions, a summary and remediation steps. Code validates the output and can override it.
-5. **Duplicate check:** Items that already have an open ticket are skipped, so nobody is asked to approve them again.
-6. **Human approval:** Each new item is posted to Slack with Approve/Reject buttons. Only an explicit approval moves an item forward.
-7. **Ticket filing:** Approved items become GitHub Issues in a private repo, with labels for priority, overdue status and ransomware use.
+4. **Decision memory:** Check GitHub for past decisions. Items with an open ticket or a recent rejection are skipped before any AI cost is spent.
+5. **AI review:** Claude reviews each remaining item and returns a structured, advisory verdict, exploit preconditions, a summary and remediation steps. Code validates the output and can override it.
+6. **Human approval:** Each item is posted to Slack with Approve/Reject buttons.
+7. **Record the decision:** Approved items become GitHub Issues in a private repo, labeled by priority, overdue status and ransomware use. Rejections are recorded as closed "not planned" issues for audit. Unanswered items are asked again next run.
 
-Example from testing: 6 KEV matches → 2 needing attention after version checks → 1 approved and filed (Apache HTTP Server 2.4.58, CVE-2024-38474, fixed in 2.4.60).
+Example from testing: 6 KEV matches → 2 needing attention after version checks → 1 approved and filed (Apache HTTP Server 2.4.58, CVE-2024-38474, fixed in 2.4.60), 1 rejected and recorded (an Apple CVE affecting only iOS, iPadOS, watchOS and tvOS). On the next run, both were skipped with no AI calls or Slack messages.
 
 ![Example GitHub Issue filed by the pipeline](docs/images/github-issue.png)
+
+## Decision memory
+
+GitHub is the source of truth for what's been decided:
+
+| Past decision | Stored as | Next run |
+|---|---|---|
+| Approved | Open issue | Skipped |
+| Rejected | Closed issue (`decision:rejected`, not planned) | Skipped for 90 days, then reviewed again |
+| Fixed | Closed issue | Re-raised if the version is still vulnerable |
+| No answer | Nothing | Asked again |
+
+Rejections work like risk acceptance: documented, dated, and reviewed again periodically instead of suppressed forever. A closed ticket whose vulnerability still matches gets re-raised, which catches fixes that didn't happen.
 
 ## Design principles
 
 - **Code decides, the LLM advises, a human approves.** Matching, version status and priority are deterministic and repeatable. Claude can't drop an item or change its priority.
-- **Fail safe.** Only items with NVD evidence of being patched are dropped automatically. Lookup failures, invalid AI output and unclear cases go to a human. If the duplicate check can't reach GitHub, items go to Slack anyway with a warning.
-- **Nothing is filed without an explicit yes.** Rejections and timeouts aren't filed.
-- **Idempotent.** GitHub's open issues are the source of truth for what's already tracked. A closed issue whose CVE still matches gets a new ticket.
+- **Fail safe.** Only items with NVD evidence of being patched are dropped automatically. Lookup failures, invalid AI output and unclear cases go to a human. If the decision check can't reach GitHub, items go to Slack anyway with a warning.
+- **Nothing is filed without an explicit yes.** Only explicit answers count; timeouts are asked again.
+- **Remember decisions, not sightings.** Items are only suppressed after a human decided, so failed runs and inventory changes never hide a vulnerability.
 
 ## Security design
 
@@ -40,7 +53,8 @@ Example from testing: 6 KEV matches → 2 needing attention after version checks
 - NVD configurations that combine conditions (e.g. app X only on OS Y) are simplified.
 - The alias file applies to all hosts; per-host OS release data will come from project 2's collector.
 - Slack approval links work only on the host machine and don't record who approved.
-- The duplicate check reads up to 100 open issues.
+- Rejections are tracked per CVE, not per host.
+- The decision lookup reads the 100 most recently updated pipeline issues.
 
 ## Repository layout
 

@@ -2,25 +2,6 @@
   "name": "KEV Exposure Pipeline",
   "nodes": [
     {
-      "parameters": {
-        "rule": {
-          "interval": [
-            {
-              "triggerAtHour": 8
-            }
-          ]
-        }
-      },
-      "type": "n8n-nodes-base.scheduleTrigger",
-      "typeVersion": 1.4,
-      "position": [
-        -16,
-        -160
-      ],
-      "id": "cd15449e-368d-48a7-b691-aaa5eb568ed2",
-      "name": "Daily 8am"
-    },
-    {
       "parameters": {},
       "type": "n8n-nodes-base.manualTrigger",
       "typeVersion": 1,
@@ -950,22 +931,30 @@
           "name": "Slack Bot (KEV Pipeline)"
         }
       }
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "triggerAtHour": 15
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.4,
+      "position": [
+        -16,
+        -160
+      ],
+      "id": "cd15449e-368d-48a7-b691-aaa5eb568ed2",
+      "name": "Daily 3pm"
     }
   ],
   "pinData": {},
   "connections": {
     "When clicking ‘Execute workflow’": {
-      "main": [
-        [
-          {
-            "node": "Config",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Daily 8am": {
       "main": [
         [
           {
@@ -1378,9 +1367,20 @@
           }
         ]
       ]
+    },
+    "Daily 3pm": {
+      "main": [
+        [
+          {
+            "node": "Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
     }
   },
-  "active": false,
+  "active": true,
   "settings": {
     "executionOrder": "v1",
     "binaryMode": "separate",
@@ -1389,7 +1389,7 @@
     "callerPolicy": "workflowsFromSameOwner",
     "availableInMCP": false
   },
-  "versionId": "9f2e2289-081a-428a-8af3-01d870da63e1",
+  "versionId": "2067ba36-aba9-4571-9149-90005c296ba5",
   "meta": {
     "templateCredsSetupCompleted": true,
     "instanceId": "d729e57eca5d0fcd9b6579efbc22b444c30d41fabc342ab5d452e8abe0b14776"

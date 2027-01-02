@@ -254,3 +254,29 @@ The original plan was to enable "Skip Already-Processed KEVs" (Remove Duplicates
 ### Phase 8.2: Security checks
     - [ ] Both exported workflows searched for `github_pat_`, `xoxb`, `sk-ant`, the Slack signing secret, and the NVD key; none present.
     - [ ] All three temporary test changes confirmed reverted in the export.
+
+## 2027-1-1 - Phase 8.3: Go live
+**Goal:** Move from manual runs to an unattended daily schedule, with a locked version, a retention policy, backups, and a crash alert proven on a real automatic run.
+### Phase 8.3: Backup
+    - Backed up the n8n data volume (`kev-exposure-pipeline_n8n_data`) to `backups/` with a throwaway alpine container (`tar czf`, `--rm`).
+    - The backup contains the encrypted credentials and the key that decrypts them, so it's treated as a secret: `backups/` is in `.gitignore`.
+    - **Issue caught:** the first `git status` after the backup listed `backups/` as untracked. The `.gitignore` line hadn't been saved. Fixed and verified with `git check-ignore -v` before committing. Lesson: always check `git status` before `git add .`.
+### Phase 8.3: Pinned version and retention
+    - Replaced `n8n:latest` with `n8n:3.7.6`. Reasons: reproducibility (what I tested is what runs), supply-chain control, deliberate upgrades (release notes → backup → upgrade → re-test → move the pin). This workflow depends on specific n8n behavior (v1 execution order, empty-result handling, loop references), so an unreviewed upgrade could break it silently.
+    - Added `EXECUTIONS_DATA_PRUNE=true` and `EXECUTIONS_DATA_MAX_AGE=336`: execution history is deleted after 14 days. Saved runs contain KEV data, AI output, and hostnames, so indefinite retention is unnecessary.
+    - Recreated the container (`docker compose up -d`); workflows and credentials survived because they live in the volume.
+### Phase 8.3: Schedule
+    - Changed from 8:00 AM to **3:00 PM ET**, when my PC is usually on. The schedule only runs while the PC is on and Docker is running, and n8n doesn't catch up on missed runs; a missing run report is the signal.
+    - Confirmed Docker Desktop starts at sign-in and the container's restart policy is `unless-stopped`.
+    - Pre-publish checklist: error workflow set, test changes reverted, approval wait 20 hours, no pinned data.
+### Phase 8.3: Crash alert: live test
+    - Error workflows only fire for automatic runs, so I published with a deliberately broken feed URL and set the trigger a few minutes ahead.
+    - Result: Fetch KEV Catalog retried, then failed. The run stopped, and the error workflow posted to Slack: "KEV pipeline run FAILED," failed node **Fetch KEV Catalog**, error "The resource you are requesting could not be found," with an execution link.
+    - No run report was posted, as expected: the run crashed before the report branch. This is why crash alerts are a separate mechanism.
+    - Reverted the URL and trigger time and published again.
+### Phase 8.3: Release
+    - Final README with setup instructions, operations notes, and production improvements.
+    - Tagged **v1.0**.
+### Phase 8.3: Security checks
+    - [ ] `git status` confirmed `backups/` is not listed before committing.
+    - [ ] Both exported workflows searched for `github_pat_`, `xoxb`, `sk-ant`, the Slack signing secret, and the NVD key; none present.

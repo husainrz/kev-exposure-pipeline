@@ -66,7 +66,9 @@
         -64
       ],
       "id": "99a1867a-e66a-450f-b43d-a46db753ad38",
-      "name": "Fetch KEV Catalog"
+      "name": "Fetch KEV Catalog",
+      "retryOnFail": true,
+      "waitBetweenTries": 5000
     },
     {
       "parameters": {
@@ -210,6 +212,9 @@
       ],
       "id": "b43ad14c-936e-4ef0-a36e-70f67c1d9644",
       "name": "Get EPSS Score",
+      "executeOnce": false,
+      "retryOnFail": true,
+      "waitBetweenTries": 5000,
       "onError": "continueRegularOutput"
     },
     {
@@ -233,6 +238,8 @@
       ],
       "id": "590ca498-de1c-43f7-a569-985925e14d4c",
       "name": "Get NVD Details",
+      "retryOnFail": true,
+      "waitBetweenTries": 5000,
       "credentials": {
         "httpHeaderAuth": {
           "id": "FPGktJLz4uJRNcHI",
@@ -330,11 +337,13 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.5,
       "position": [
-        3488,
-        0
+        3776,
+        288
       ],
       "id": "f9e7660b-915f-4ea5-ba36-23c1d141a416",
       "name": "Ask Claude",
+      "retryOnFail": true,
+      "waitBetweenTries": 5000,
       "credentials": {
         "httpHeaderAuth": {
           "id": "G9N5z3LYKUoFn6Yl",
@@ -346,13 +355,13 @@
     {
       "parameters": {
         "mode": "runOnceForEachItem",
-        "jsCode": "const VERDICTS = ['confirmed_affected', 'likely_not_affected', 'needs_human_review'];\nconst CONFIDENCE = ['low', 'medium', 'high'];\nconst ALLOWED_URL = /^https:\\/\\/(nvd\\.nist\\.gov|www\\.cisa\\.gov)\\//i;\n\n// Clean any text that will end up in Slack or GitHub\nconst sanitize = (s, max) => String(s ?? '')\n  .replace(/https?:\\/\\/[^\\s)]+/gi, u => (ALLOWED_URL.test(u) ? u : '[link removed]'))\n  .replace(/@(?=\\w)/g, '@\\u200B')        // break @mentions so nobody gets pinged\n  .replace(/[<>]/g, '')\n  .trim()\n  .slice(0, max);\n\nconst { request_body, ...k } = $('Build Claude Request').item.json;  // the original item, minus the prompt\nconst res = $json;                                                    // Claude's response\nconst problems = [];\nconst flags = [];\n\n// 1. Did Claude call the tool?\nlet t = null;\nif (res.error) {\n  problems.push('API error: ' + String(res.error.message ?? JSON.stringify(res.error)).slice(0, 200));\n} else {\n  const block = (res.content ?? []).find(c => c.type === 'tool_use' && c.name === 'record_triage');\n  if (block) t = block.input; else problems.push('no record_triage tool call in response');\n}\n\n// 2. Is every field valid?\nif (t) {\n  if (!VERDICTS.includes(t.verdict)) problems.push('invalid verdict');\n  if (!CONFIDENCE.includes(t.confidence)) problems.push('invalid confidence');\n  if (typeof t.summary !== 'string' || !t.summary.trim()) problems.push('missing summary');\n  if (!Array.isArray(t.remediation_steps)) problems.push('remediation_steps is not a list');\n  if (typeof t.injection_suspected !== 'boolean') problems.push('injection_suspected is not true/false');\n}\n\n// 3. Policy: Claude advises, it can't hide evidence\nlet verdict = 'needs_human_review';\nlet confidence = 'low';\nif (problems.length === 0) {\n  verdict = t.verdict;\n  confidence = t.confidence;\n  if (t.injection_suspected) {\n    verdict = 'needs_human_review';\n    flags.push('injection_suspected');\n  }\n  if (k.version_status === 'affected' && t.verdict === 'likely_not_affected') {\n    verdict = 'needs_human_review';\n    flags.push('ai_disagrees_with_version_check');\n  }\n} else {\n  flags.push('ai_output_invalid');\n}\n\n// 4. Ticket title is built by code, not Claude\nconst hosts = k.affected_hosts.length;\nconst ticket_title = sanitize(\n  `[${k.priority.toUpperCase()}]${k.overdue ? ' [OVERDUE]' : ''} ${k.cveID}: ${k.vendorProject} ${k.product} on ${hosts} host${hosts === 1 ? '' : 's'}`, 200);\n\nreturn { json: {\n  ...k,\n  ticket_title,\n  ai_verdict: verdict,\n  ai_verdict_raw: t?.verdict ?? null,\n  ai_confidence: confidence,\n  ai_rationale: problems.length ? '' : sanitize(t.rationale, 600),\n  ai_summary: problems.length\n    ? `Automated review unavailable (${problems.join('; ')}). Review manually: ${sanitize(k.vulnerabilityName, 200)}.`\n    : sanitize(t.summary, 700),\n  remediation_steps: problems.length ? [] : t.remediation_steps.slice(0, 5).map(s => sanitize(s, 250)),\n  exploit_preconditions: problems.length ? '' : sanitize(t.exploit_preconditions, 400),\n  guardrail_flags: flags,\n  validation_problems: problems,\n  ai_model: res.model ?? null,\n  ai_tokens: res.usage ? (res.usage.input_tokens ?? 0) + (res.usage.output_tokens ?? 0) : null,\n}};"
+        "jsCode": "const ATTEMPT = 1;   // the retry copy of this node uses 2\nconst VERDICTS = ['confirmed_affected', 'likely_not_affected', 'needs_human_review'];\nconst CONFIDENCE = ['low', 'medium', 'high'];\nconst ALLOWED_URL = /^https:\\/\\/(nvd\\.nist\\.gov|www\\.cisa\\.gov)\\//i;\n\n// Clean any text that will end up in Slack or GitHub\nconst sanitize = (s, max) => String(s ?? '')\n  .replace(/https?:\\/\\/[^\\s)]+/gi, u => (ALLOWED_URL.test(u) ? u : '[link removed]'))\n  .replace(/@(?=\\w)/g, '@\\u200B')        // break @mentions so nobody gets pinged\n  .replace(/[<>]/g, '')\n  .trim()\n  .slice(0, max);\n\nconst { request_body, ...k } = $('Build Claude Request').item.json;  // the original item, minus the prompt\nconst res = $json;                                                    // Claude's response\nconst problems = [];\nconst flags = [];\n\n// 1. Did Claude call the tool?\nlet t = null;\nif (res.error) {\n  problems.push('API error: ' + String(res.error.message ?? JSON.stringify(res.error)).slice(0, 200));\n} else {\n  const block = (res.content ?? []).find(c => c.type === 'tool_use' && c.name === 'record_triage');\n  if (block) t = block.input; else problems.push('no record_triage tool call in response');\n}\n\n// 2. Is every field valid?\nif (t) {\n  if (!VERDICTS.includes(t.verdict)) problems.push('invalid verdict');\n  if (!CONFIDENCE.includes(t.confidence)) problems.push('invalid confidence');\n  if (typeof t.summary !== 'string' || !t.summary.trim()) problems.push('missing summary');\n  if (!Array.isArray(t.remediation_steps)) problems.push('remediation_steps is not a list');\n  if (typeof t.injection_suspected !== 'boolean') problems.push('injection_suspected is not true/false');\n}\n\n// 3. Policy: Claude advises, it can't hide evidence\nlet verdict = 'needs_human_review';\nlet confidence = 'low';\nif (problems.length === 0) {\n  verdict = t.verdict;\n  confidence = t.confidence;\n  if (t.injection_suspected) {\n    verdict = 'needs_human_review';\n    flags.push('injection_suspected');\n  }\n  if (k.version_status === 'affected' && t.verdict === 'likely_not_affected') {\n    verdict = 'needs_human_review';\n    flags.push('ai_disagrees_with_version_check');\n  }\n} else {\n  flags.push('ai_output_invalid');\n}\nif (ATTEMPT === 2) flags.push('ai_retried');\n// Retry only for bad content. Network errors were already retried by Retry On Fail.\nconst needs_retry = ATTEMPT === 1 && problems.length > 0 && !res.error;\n\n// 4. Ticket title is built by code, not Claude\nconst hosts = k.affected_hosts.length;\nconst ticket_title = sanitize(\n  `[${k.priority.toUpperCase()}]${k.overdue ? ' [OVERDUE]' : ''} ${k.cveID}: ${k.vendorProject} ${k.product} on ${hosts} host${hosts === 1 ? '' : 's'}`, 200);\n\nreturn { json: {\n  ...k,\n  needs_retry,\n  ai_attempts: ATTEMPT,\n  ticket_title,\n  ai_verdict: verdict,\n  ai_verdict_raw: t?.verdict ?? null,\n  ai_confidence: confidence,\n  ai_rationale: problems.length ? '' : sanitize(t.rationale, 600),\n  ai_summary: problems.length\n    ? `Automated review unavailable (${problems.join('; ')}). Review manually: ${sanitize(k.vulnerabilityName, 200)}.`\n    : sanitize(t.summary, 700),\n  remediation_steps: problems.length ? [] : t.remediation_steps.slice(0, 5).map(s => sanitize(s, 250)),\n  exploit_preconditions: problems.length ? '' : sanitize(t.exploit_preconditions, 400),\n  guardrail_flags: flags,\n  validation_problems: problems,\n  ai_model: res.model ?? null,\n  ai_tokens: res.usage ? (res.usage.input_tokens ?? 0) + (res.usage.output_tokens ?? 0) : null,\n}};"
       },
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        3680,
-        0
+        3968,
+        288
       ],
       "id": "6dd8387f-2bf3-454b-8d7a-04c553c0a5e5",
       "name": "Validate Claude Output"
@@ -365,8 +374,8 @@
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        3888,
-        0
+        4496,
+        464
       ],
       "id": "4d5f3c08-971b-4a5e-9533-12cb435d2664",
       "name": "Format Slack Message"
@@ -378,8 +387,8 @@
       "type": "n8n-nodes-base.splitInBatches",
       "typeVersion": 3,
       "position": [
-        4096,
-        0
+        3568,
+        176
       ],
       "id": "aebe9d41-ba6b-48e1-8bb4-91c57a6ccce6",
       "name": "Loop Over Items"
@@ -412,8 +421,8 @@
       "type": "n8n-nodes-base.slack",
       "typeVersion": 2.7,
       "position": [
-        4352,
-        112
+        4768,
+        464
       ],
       "id": "e59ea3c0-fd77-49d0-a0cf-f224e2ba2de2",
       "name": "Request Approval",
@@ -427,13 +436,13 @@
     },
     {
       "parameters": {
-        "jsCode": "const ticket = $('Loop Over Items').first().json;\nconst answer = $json.data?.approved;\n\n// Only explicit answers count. Anything else (timeout, unexpected output) is \"expired\" and gets asked again.\nconst decision = answer === true ? 'approved' : answer === false ? 'rejected' : 'expired';\n\nreturn [{ json: {\n  ...ticket,\n  decision,\n  decided_at: $json.data?.respondedAt ?? $now.toISO(),\n}}];"
+        "jsCode": "const ticket = $('Format Slack Message').first().json;\nconst answer = $json.data?.approved;\n\n// Only explicit answers count. Anything else (timeout, unexpected output) is \"expired\" and gets asked again.\nconst decision = answer === true ? 'approved' : answer === false ? 'rejected' : 'expired';\n\nreturn [{ json: {\n  ...ticket,\n  decision,\n  decided_at: $json.data?.respondedAt ?? $now.toISO(),\n}}];"
       },
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        4608,
-        112
+        5024,
+        464
       ],
       "id": "c31f0d7f-9401-402e-8f7c-27b895d0a9c2",
       "name": "Record Decision"
@@ -468,6 +477,8 @@
       "name": "Check Existing Tickets",
       "executeOnce": true,
       "alwaysOutputData": true,
+      "retryOnFail": true,
+      "waitBetweenTries": 5000,
       "credentials": {
         "httpHeaderAuth": {
           "id": "fSERSEi75OeHArX1",
@@ -539,8 +550,8 @@
       "type": "n8n-nodes-base.noOp",
       "typeVersion": 1,
       "position": [
-        4560,
-        -384
+        4032,
+        -208
       ],
       "id": "7b9cf420-dde6-4a72-9351-1d681e367087",
       "name": "Approved Items"
@@ -553,8 +564,8 @@
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        4736,
-        -384
+        4224,
+        -208
       ],
       "id": "4a268ea4-6330-461a-a406-e8c5675897b7",
       "name": "Build Issue"
@@ -592,8 +603,8 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.5,
       "position": [
-        4960,
-        -384
+        4448,
+        -208
       ],
       "id": "f7746029-5f51-4d2f-b33c-8adce889ebbe",
       "name": "Create GitHub Issue",
@@ -690,8 +701,8 @@
       "type": "n8n-nodes-base.switch",
       "typeVersion": 3.5,
       "position": [
-        4336,
-        -224
+        3808,
+        -48
       ],
       "id": "df946bfb-e9f7-4d06-95a6-aa5f09912137",
       "name": "Route Decision"
@@ -701,8 +712,8 @@
       "type": "n8n-nodes-base.noOp",
       "typeVersion": 1,
       "position": [
-        4560,
-        -64
+        4032,
+        112
       ],
       "id": "9ea183ff-c92f-4283-9b04-de5b11882948",
       "name": "Expired (ask again next run)"
@@ -715,8 +726,8 @@
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        4560,
-        -208
+        4032,
+        -32
       ],
       "id": "09bec4bf-e1d1-453d-b969-8b4de3ae51e0",
       "name": "Build Rejection Record"
@@ -754,8 +765,8 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.5,
       "position": [
-        4752,
-        -208
+        4224,
+        -32
       ],
       "id": "fd1d2142-cdee-438e-a2f7-696309136791",
       "name": "Create Rejection Record",
@@ -794,8 +805,8 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.5,
       "position": [
-        4976,
-        -208
+        4448,
+        -32
       ],
       "id": "511ef00b-615e-46ee-a37c-d536f9515a87",
       "name": "Close Rejection Record",
@@ -806,6 +817,139 @@
         }
       },
       "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "0db428ca-e563-4fa5-8a3e-f931b79cf4be",
+              "leftValue": "={{ $json.needs_retry }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        4192,
+        288
+      ],
+      "id": "8342a002-4833-49db-bc10-170f5a499c8f",
+      "name": "Needs Retry?"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.anthropic.com/v1/messages",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "anthropic-version",
+              "value": "2023-06-01"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($('Build Claude Request').item.json.request_body) }}",
+        "options": {
+          "batching": {
+            "batch": {
+              "batchSize": 1
+            }
+          },
+          "timeout": 60000
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        4400,
+        224
+      ],
+      "id": "ebea2724-3d2f-4367-af07-a30dbb0fce71",
+      "name": "Ask Claude (Retry)",
+      "retryOnFail": true,
+      "waitBetweenTries": 5000,
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "G9N5z3LYKUoFn6Yl",
+          "name": "Anthropic API Key"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const ATTEMPT = 2;   // retry copy\nconst VERDICTS = ['confirmed_affected', 'likely_not_affected', 'needs_human_review'];\nconst CONFIDENCE = ['low', 'medium', 'high'];\nconst ALLOWED_URL = /^https:\\/\\/(nvd\\.nist\\.gov|www\\.cisa\\.gov)\\//i;\n\n// Clean any text that will end up in Slack or GitHub\nconst sanitize = (s, max) => String(s ?? '')\n  .replace(/https?:\\/\\/[^\\s)]+/gi, u => (ALLOWED_URL.test(u) ? u : '[link removed]'))\n  .replace(/@(?=\\w)/g, '@\\u200B')        // break @mentions so nobody gets pinged\n  .replace(/[<>]/g, '')\n  .trim()\n  .slice(0, max);\n\nconst { request_body, ...k } = $('Build Claude Request').item.json;  // the original item, minus the prompt\nconst res = $json;                                                    // Claude's response\nconst problems = [];\nconst flags = [];\n\n// 1. Did Claude call the tool?\nlet t = null;\nif (res.error) {\n  problems.push('API error: ' + String(res.error.message ?? JSON.stringify(res.error)).slice(0, 200));\n} else {\n  const block = (res.content ?? []).find(c => c.type === 'tool_use' && c.name === 'record_triage');\n  if (block) t = block.input; else problems.push('no record_triage tool call in response');\n}\n\n// 2. Is every field valid?\nif (t) {\n  if (!VERDICTS.includes(t.verdict)) problems.push('invalid verdict');\n  if (!CONFIDENCE.includes(t.confidence)) problems.push('invalid confidence');\n  if (typeof t.summary !== 'string' || !t.summary.trim()) problems.push('missing summary');\n  if (!Array.isArray(t.remediation_steps)) problems.push('remediation_steps is not a list');\n  if (typeof t.injection_suspected !== 'boolean') problems.push('injection_suspected is not true/false');\n}\n\n// 3. Policy: Claude advises, it can't hide evidence\nlet verdict = 'needs_human_review';\nlet confidence = 'low';\nif (problems.length === 0) {\n  verdict = t.verdict;\n  confidence = t.confidence;\n  if (t.injection_suspected) {\n    verdict = 'needs_human_review';\n    flags.push('injection_suspected');\n  }\n  if (k.version_status === 'affected' && t.verdict === 'likely_not_affected') {\n    verdict = 'needs_human_review';\n    flags.push('ai_disagrees_with_version_check');\n  }\n} else {\n  flags.push('ai_output_invalid');\n}\nif (ATTEMPT === 2) flags.push('ai_retried');\n// Retry only for bad content. Network errors were already retried by Retry On Fail.\nconst needs_retry = ATTEMPT === 1 && problems.length > 0 && !res.error;\n\n// 4. Ticket title is built by code, not Claude\nconst hosts = k.affected_hosts.length;\nconst ticket_title = sanitize(\n  `[${k.priority.toUpperCase()}]${k.overdue ? ' [OVERDUE]' : ''} ${k.cveID}: ${k.vendorProject} ${k.product} on ${hosts} host${hosts === 1 ? '' : 's'}`, 200);\n\nreturn { json: {\n  ...k,\n  needs_retry,\n  ai_attempts: ATTEMPT,\n  ticket_title,\n  ai_verdict: verdict,\n  ai_verdict_raw: t?.verdict ?? null,\n  ai_confidence: confidence,\n  ai_rationale: problems.length ? '' : sanitize(t.rationale, 600),\n  ai_summary: problems.length\n    ? `Automated review unavailable (${problems.join('; ')}). Review manually: ${sanitize(k.vulnerabilityName, 200)}.`\n    : sanitize(t.summary, 700),\n  remediation_steps: problems.length ? [] : t.remediation_steps.slice(0, 5).map(s => sanitize(s, 250)),\n  exploit_preconditions: problems.length ? '' : sanitize(t.exploit_preconditions, 400),\n  guardrail_flags: flags,\n  validation_problems: problems,\n  ai_model: res.model ?? null,\n  ai_tokens: res.usage ? (res.usage.input_tokens ?? 0) + (res.usage.output_tokens ?? 0) : null,\n}};"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4608,
+        224
+      ],
+      "id": "c4b74ad7-7013-4f6b-a2b4-b2a66367a819",
+      "name": "Validate Claude Output (Retry)"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Read another node's output safely. Nodes that didn't run this time return [].\nconst safe = (fn, fallback) => { try { return fn(); } catch (e) { return fallback; } };\nconst rows = (name, output = 0) => safe(() => $(name).all(output).map(i => i.json), []);\nconst esc = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\nconst has = (j, flag) => (j.guardrail_flags ?? []).includes(flag);\n\n// Funnel\nconst catalog   = rows('One Item per KEV').length;\nconst inWindow  = rows('Added in Lookback Window').length;\nconst matches   = rows('Match KEVs to Inventory').length;\nconst assessed  = rows('Assess Version & Severity').length;\nconst afterDrop = rows('Drop Patched').length;\nconst tracked   = rows('Already Tracked');\nconst reviewed  = rows('Build Claude Request').length;\n\n// Decisions (Route Decision outputs: 0 approved, 1 rejected, 2 expired)\nconst approved = rows('Route Decision', 0);\nconst rejected = rows('Route Decision', 1);\nconst expired  = rows('Route Decision', 2);\nconst decided  = [...approved, ...rejected, ...expired];\n\n// Outcomes\nconst created   = rows('Create GitHub Issue');\nconst issuesOk  = created.filter(j => j.html_url);\nconst issueFail = created.filter(j => j.error).length;\nconst rejFail   = rows('Close Rejection Record').filter(j => j.error).length\n                + rows('Create Rejection Record').filter(j => j.error).length;\n\n// Lookup problems\nconst nvdFail  = rows('Get NVD Details').filter(j => j.error).length;\nconst epssFail = rows('Get EPSS Score').filter(j => j.error).length;\nconst ticketCheckDown = rows('Flag Already Tracked').some(j => j.ticket_check === 'unavailable');\n\n// AI\nconst aiInvalid  = decided.filter(j => has(j, 'ai_output_invalid')).length;\nconst aiRetried  = decided.filter(j => j.ai_attempts === 2).length;\nconst injections = decided.filter(j => has(j, 'injection_suspected')).length;\nconst overrides  = decided.filter(j => j.ai_verdict_raw && j.ai_verdict_raw !== j.ai_verdict).length;\nconst tokens     = decided.reduce((sum, j) => sum + (j.ai_tokens ?? 0), 0);\n\n// Inventory coverage: software with no alias can never match\nconst aliasItem = safe(() => $('Parse Aliases').first().json, {});\nconst aliases = aliasItem.data ?? aliasItem;\nconst unmapped = [...new Set(\n  rows('Parse Inventory').map(r => String(r.software_name ?? '').trim()).filter(n => n && !aliases[n.toLowerCase()])\n)];\n\nconst lookback = safe(() => $('Config').first().json.lookback_days, '?');\n\nconst problems = [];\nif (issueFail) problems.push(`${issueFail} GitHub issue(s) FAILED to create. Approved items were not filed.`);\nif (rejFail) problems.push(`${rejFail} rejection record call(s) failed. Those items may be asked again.`);\nif (aiInvalid) problems.push(`${aiInvalid} AI review(s) still invalid after retry (sent as needs_human_review).`);\nif (nvdFail) problems.push(`${nvdFail} NVD lookup(s) failed. Those items were marked unknown and sent for review.`);\nif (epssFail) problems.push(`${epssFail} EPSS lookup(s) failed. Priority used CVSS and ransomware data only.`);\nif (ticketCheckDown) problems.push('GitHub decision check was unavailable. Some items may be duplicates.');\n\nconst lines = [\n  `*KEV Exposure Pipeline: run report* (${$now.toFormat('yyyy-LL-dd HH:mm')})`,\n  problems.length ? ':warning: Completed with problems' : ':white_check_mark: Completed',\n  '',\n  `*Funnel:* ${catalog} KEVs in catalog → ${inWindow} added in last ${lookback} days → ${matches} matched inventory → ${afterDrop} after version checks (${assessed - afterDrop} confirmed patched)`,\n  `*Decision memory:* ${tracked.length} skipped (${tracked.filter(t => t.tracked_reason === 'open_ticket').length} open ticket, ${tracked.filter(t => t.tracked_reason === 'recently_rejected').length} recently rejected)`,\n  `*Reviewed:* ${reviewed} → ${approved.length} approved, ${rejected.length} rejected, ${expired.length} expired`,\n  `*Tickets filed:* ${issuesOk.length ? issuesOk.map(i => `<${i.html_url}|#${i.number}>`).join(', ') : 'none'}`,\n  `*AI:* ${tokens} tokens, ${aiRetried} retried, ${overrides} overridden by guardrails, ${injections} injection suspected`,\n  `*Inventory coverage:* ${unmapped.length ? `${unmapped.length} software name(s) with no alias (never matched): ${unmapped.map(esc).join(', ')}` : 'all software mapped'}`,\n];\nif (problems.length) lines.push('', '*Problems:*', ...problems.map(p => `• ${p}`));\n\nreturn [{ json: { report_text: lines.join('\\n'), problem_count: problems.length } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        5328,
+        928
+      ],
+      "id": "b3419db8-0adf-4437-8c39-fa9248e492d5",
+      "name": "Build Run Report"
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "value": "C0D1C0034P8",
+          "mode": "id"
+        },
+        "text": "={{ $json.report_text }}",
+        "otherOptions": {}
+      },
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.7,
+      "position": [
+        5552,
+        928
+      ],
+      "id": "6ff8596b-e40e-47a4-bb12-c44e4ae8044e",
+      "name": "Post Run Report",
+      "webhookId": "99e13f27-435b-41ee-8bb4-233d0cd7cd58",
+      "credentials": {
+        "slackApi": {
+          "id": "lFohtKQ14Q4FPiQO",
+          "name": "Slack Bot (KEV Pipeline)"
+        }
+      }
     }
   ],
   "pinData": {},
@@ -837,6 +981,11 @@
         [
           {
             "node": "Fetch KEV Catalog",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Build Run Report",
             "type": "main",
             "index": 0
           }
@@ -990,7 +1139,7 @@
       "main": [
         [
           {
-            "node": "Ask Claude",
+            "node": "Loop Over Items",
             "type": "main",
             "index": 0
           }
@@ -1012,7 +1161,7 @@
       "main": [
         [
           {
-            "node": "Format Slack Message",
+            "node": "Needs Retry?",
             "type": "main",
             "index": 0
           }
@@ -1023,7 +1172,7 @@
       "main": [
         [
           {
-            "node": "Loop Over Items",
+            "node": "Request Approval",
             "type": "main",
             "index": 0
           }
@@ -1041,7 +1190,7 @@
         ],
         [
           {
-            "node": "Request Approval",
+            "node": "Ask Claude",
             "type": "main",
             "index": 0
           }
@@ -1178,14 +1327,69 @@
           }
         ]
       ]
+    },
+    "Needs Retry?": {
+      "main": [
+        [
+          {
+            "node": "Ask Claude (Retry)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Format Slack Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ask Claude (Retry)": {
+      "main": [
+        [
+          {
+            "node": "Validate Claude Output (Retry)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate Claude Output (Retry)": {
+      "main": [
+        [
+          {
+            "node": "Format Slack Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Run Report": {
+      "main": [
+        [
+          {
+            "node": "Post Run Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
     }
   },
   "active": false,
   "settings": {
     "executionOrder": "v1",
-    "binaryMode": "separate"
+    "binaryMode": "separate",
+    "timeSavedMode": "fixed",
+    "errorWorkflow": "qC6SZG5ALlhJ72kq",
+    "callerPolicy": "workflowsFromSameOwner",
+    "availableInMCP": false
   },
-  "versionId": "b5227b65-a2f2-4a8a-8d0b-95e1ee0bceb2",
+  "versionId": "9f2e2289-081a-428a-8af3-01d870da63e1",
   "meta": {
     "templateCredsSetupCompleted": true,
     "instanceId": "d729e57eca5d0fcd9b6579efbc22b444c30d41fabc342ab5d452e8abe0b14776"

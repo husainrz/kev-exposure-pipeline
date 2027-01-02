@@ -1,0 +1,70 @@
+{
+  "name": "KEV Pipeline - Error Alerts",
+  "nodes": [
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "id": "35d6bd2c-011d-45bf-b8a3-d9b1766a54e1",
+      "name": "Error Trigger"
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "value": "C0D1C0034P8",
+          "mode": "id"
+        },
+        "text": "=:rotating_light: *KEV pipeline run FAILED* *Workflow:* {{ $json.workflow.name }} *Failed node:* {{ $json.execution.lastNodeExecuted }} *Error:* {{ $json.execution.error.message }} *Execution:* {{ $json.execution.url }}",
+        "otherOptions": {}
+      },
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.7,
+      "position": [
+        224,
+        0
+      ],
+      "id": "fbc2abee-ce86-4cba-98a5-fb93bd68e46d",
+      "name": "Send a message",
+      "webhookId": "02df10ec-edd2-4cda-991e-e317dde74877",
+      "credentials": {
+        "slackApi": {
+          "id": "lFohtKQ14Q4FPiQO",
+          "name": "Slack Bot (KEV Pipeline)"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Error Trigger": {
+      "main": [
+        [
+          {
+            "node": "Send a message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "5cf0b122-77db-4c1d-8bbd-51ad6593aa91",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "d729e57eca5d0fcd9b6579efbc22b444c30d41fabc342ab5d452e8abe0b14776"
+  },
+  "nodeGroups": [],
+  "id": "qC6SZG5ALlhJ72kq",
+  "tags": []
+}

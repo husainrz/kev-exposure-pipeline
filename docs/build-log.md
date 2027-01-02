@@ -181,3 +181,76 @@ The first run marked CVE-2026-145705 as `affected`. Two causes:
 ### Phase 7: Security checks
     - [ ] Exported workflow JSON searched for `github_pat_`, `xoxb`, `sk-ant`, the Slack signing secret, and the NVD key; none present.
     - [ ] Issue screenshot contains only sample data.
+
+## 2027-1-1 - Phase 8.1: Decision memory
+**Goal:** Stop re-asking about items that have already been decided, and stop paying for AI reviews of items that are already tracked.
+### Phase 8.1: Change of plan: removed n8n's Remove Duplicates node
+The original plan was to enable "Skip Already-Processed KEVs" (Remove Duplicates, processed in previous executions). I deleted it instead, for three reasons:
+    1. **Marks items too early.** It sat right after ingestion, so a KEV would be marked processed before assessment. If NVD or Claude failed that run, the KEV would never be reviewed.
+    2. **Ignores inventory changes.** A KEV that didn't match on day 1 would be marked seen, so installing the affected software later would never trigger a check.
+    3. **State lives in n8n.** It's lost if the storage volume is reset.
+**Replacement:** remember decisions, not sightings, and store them in GitHub (already the source of truth).
+### Phase 8.1: Decision model
+    | Past decision | Stored in GitHub as | Next run |
+    |---|---|---|
+    | Approved | Open issue | Skipped (`open_ticket`) |
+    | Rejected | Closed issue, label `decision:rejected`, "not planned" | Skipped for 90 days (`recently_rejected`), then asked again |
+    | Fixed | Closed issue without `decision:rejected` | Asked again if it still matches (closed but still vulnerable = fix failed or closed too early) |
+    | No answer | Nothing | Asked again |
+### Phase 8.1: What I built / changed
+    - **Moved the duplicate check before Claude:** Drop Patched → Check Existing Tickets → Flag Already Tracked → Already Tracked? → (new items only) Build Claude Request. Claude only reviews items that need a decision.
+    - **Check Existing Tickets** now reads all pipeline issues (`state=all`), newest first.
+    - **Flag Already Tracked** tells apart open tickets, recent rejections (under 90 days), and fixed issues, and records `tracked_reason`.
+    - **Record Decision** has three outcomes: `approved`, `rejected`, `expired`. Only explicit answers count; a timeout is asked again instead of being treated as a rejection.
+    - **Route Decision** (Switch) replaced the Approved? If node: approved → file ticket; rejected → rejection record; expired → ask again next run.
+    - **Rejection records:** Build Rejection Record → Create Rejection Record (POST) → Close Rejection Record (PATCH, `state_reason: not_planned`). The GitHub API can't create an already-closed issue, hence two calls.
+    - **Slack wait limit reduced from 3 days to 20 hours,** so an unanswered item expires before the next daily run instead of producing a duplicate message.
+### Phase 8.1: Design decisions
+    - **Rejections are risk acceptance.** Like POA&M risk acceptances, they're reviewed again periodically (90 days) rather than suppressed forever.
+    - **Audit trail.** Every decision not to act is documented in GitHub with date, version status, AI verdict, affected hosts, and rationale.
+    - **Cost.** Skipping tracked items before Claude means no tokens spent on reviews that would be thrown away.
+### Phase 8.1: Test results
+    - **Run 1:** Apache → Already Tracked (`open_ticket`). Ask Claude processed 1 item (macOS only), down from 2. Rejected macOS in Slack → closed issue "[REJECTED] CVE-2022-26771: Apple Multiple Products," labeled `decision:rejected`, closed as not planned.
+    - **Run 2:** both items → Already Tracked (Apache `open_ticket`, macOS `recently_rejected`). Build Claude Request didn't run: no Slack messages, no Claude usage.
+    - **Run 3 (fixed but still vulnerable):** closed the Apache issue as completed. On the next run Apache went back to Slack, because the inventory still shows 2.4.58. Approved → new ticket filed.
+### Phase 8.1: Known limitations
+    - Rejections are tracked per CVE, not per host. A new host matching a rejected CVE within 90 days would also be skipped.
+    - The lookup reads the 100 most recently updated pipeline issues (open and closed), with no pagination.
+### Phase 8.1: Security checks
+    - [ ] Exported workflow JSON searched for `github_pat_`, `xoxb`, `sk-ant`, the Slack signing secret, and the NVD key; none present.
+
+## 2027-1-1 - Phase 8.2: Reliability and visibility
+**Goal:** Make every failure visible. The Phase 7 401 bug showed the gap: a run finished "successfully" without filing the approved ticket.
+### Phase 8.2: Failure model
+    | Type | Example | Handling |
+    |---|---|---|
+    | Non-fatal | One lookup fails, invalid AI output, one issue fails to create | Run continues; problem listed in the run report |
+    | Fatal | CISA feed down, inventory file missing, code bug | Run stops; error workflow posts a crash alert to Slack |
+### Phase 8.2: Retries
+    - **Network/server errors:** Retry On Fail (3 tries) on Fetch KEV Catalog (10 s wait), Get EPSS Score, Get NVD Details, Ask Claude, and Check Existing Tickets (5 s wait).
+    - **Not retried:** Create GitHub Issue, Create Rejection Record, Close Rejection Record. These calls create or change records, so if a request succeeded but its response was lost, an automatic retry could file a duplicate. Only requests that are safe to repeat (reads, and Claude calls, which change nothing) are retried. Failures are reported instead.
+    - **Bad AI content:** if Claude's answer fails validation, one more Claude call is made (Ask Claude (Retry) → Validate Claude Output (Retry)). If the second answer also fails, the normal fallback applies (`needs_human_review`). Maximum one retry; retried items are flagged `ai_retried`.
+### Phase 8.2: Restructure: Claude review moved inside the approval loop
+    - The retry needs a branch that rejoins the main path. Outside the loop, if items split across both branches in one run, the next node runs twice. Inside the loop (one item per pass), only one branch runs per pass.
+    - New loop: Ask Claude → Validate → Needs Retry? → (retry path or straight through) → Format Slack Message → Request Approval → Record Decision → back to loop.
+    - Record Decision now reads the ticket from Format Slack Message, since the AI fields are added inside the loop.
+### Phase 8.2: Run report (daily heartbeat)
+    - Separate branch from Config, placed lowest on the canvas. n8n (v1 execution order) runs parallel branches one at a time, top to bottom by position, so the report runs after the pipeline, including on days when the pipeline stops early.
+    - Reports: the funnel (catalog → last 30 days → matched → after version checks, with the number confirmed patched), items skipped by decision memory and why, review outcomes, links to filed tickets, AI usage (tokens, retries, guardrail overrides, injections suspected), and **inventory coverage** (software with no alias, which can never match).
+    - Problems listed first by severity. A failed issue creation is worst, because a human approved it and nothing was filed.
+    - Posts every run, even with nothing to do. A missing report is itself a signal that something is wrong.
+    - No hostnames in the report; details live in the tickets.
+### Phase 8.2: Crash alerts
+    - New workflow **KEV Pipeline - Error Alerts** (Error Trigger → Slack): posts the workflow name, failed node, error message, and execution link. Published (it only runs when another workflow fails) and set as the main workflow's error workflow.
+    - n8n only calls error workflows for automatic runs, so the live test happens in Phase 8.3 after the schedule is published.
+### Phase 8.2: Test results
+    - **Test 1 (heartbeat):** run report posted with real counts, both items skipped by decision memory (1 open ticket, 1 recently rejected), and inventory coverage listing unmapped software. Confirms the report branch runs after the pipeline.
+    - **Test 2 (AI retry):** temporarily set `REJECTION_REVIEW_DAYS = 0` and blanked the first answer's summary. macOS went through Ask Claude (Retry); its Slack message showed the `ai_retried` flag with a normal summary. Rejected (recorded as another rejection issue). Changes reverted.
+    - **Test 3 (problem reporting):** temporarily broke the EPSS URL. Report showed ":warning: Completed with problems" and "EPSS lookup(s) failed." URL restored.
+### Phase 8.2: Known limitations
+    - The report's token count includes only the final attempt for retried items.
+    - Report order depends on canvas position (n8n v1 execution order); moving the report nodes above the pipeline would break it.
+    - If Slack is down, neither the run report nor crash alerts can be delivered.
+### Phase 8.2: Security checks
+    - [ ] Both exported workflows searched for `github_pat_`, `xoxb`, `sk-ant`, the Slack signing secret, and the NVD key; none present.
+    - [ ] All three temporary test changes confirmed reverted in the export.
